@@ -35,6 +35,8 @@ public final class Exeter {
   public static final String TITLE = "Exeter";
   public static final String HASH = BuildInfo.HASH;
   public static final String BUILD = BuildInfo.BUILD;
+  public static final int COMMITS_SINCE_TAG = BuildInfo.COMMITS_SINCE_TAG;
+  public static final boolean AT_TAG = COMMITS_SINCE_TAG == 0;
   public static final boolean DIRTY = BuildInfo.DIRTY;
   public final long startTime = System.nanoTime() / 1000000L;
   private BasicEventManager eventManager;

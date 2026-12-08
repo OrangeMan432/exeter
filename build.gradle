@@ -40,12 +40,21 @@ def getHash() {
     refHead.text.trim().take takeFromHash
 }
 
-def getBuild() {
+def getTag() {
     // The dev tag is a rolling marker maintained by the dev release workflow; exclude it
     // or it shadows real build tags like b28 in the watermark.
-    String tag = git("describe", "--tags", "--abbrev=0", "--exclude=dev")
-    String commitSinceTag = tag != null ? git("rev-list", "${tag}..HEAD", "--count") : null
-    return "${tag ?: 'unknown'}-mc${project.minecraft_version}+${commitSinceTag ?: '0'}"
+    return git("describe", "--tags", "--abbrev=0", "--exclude=dev")
+}
+
+def getCommitsSinceTag(String tag) {
+    if (tag == null) return null
+    String count = git("rev-list", "${tag}..HEAD", "--count")
+    return count != null ? count.toInteger() : null
+}
+
+def getBuild(String tag, Integer commitsSinceTag) {
+    def suffix = commitsSinceTag == null ? '+0' : (commitsSinceTag > 0 ? "+${commitsSinceTag}" : '')
+    return "${tag ?: 'unknown'}-mc${project.minecraft_version}${suffix}"
 }
 
 def generatedSourcesDir = file("${buildDir}/generated/sources/me.friendly.exeter")
@@ -60,7 +69,9 @@ task generateBuildInfo {
 
     doLast {
         def hashVal = getHash()
-        def buildVal = getBuild()
+        def tag = getTag()
+        def commitsSinceTag = getCommitsSinceTag(tag)
+        def buildVal = getBuild(tag, commitsSinceTag)
 
         def statusOut = git("status", "--porcelain")
         def dirty = statusOut != null && !statusOut.trim().isEmpty()
@@ -74,6 +85,7 @@ package me.friendly.exeter;
 public final class BuildInfo {
     public static final String HASH = "${hashVal}";
     public static final String BUILD = "${buildVal}";
+    public static final int COMMITS_SINCE_TAG = ${commitsSinceTag == null ? -1 : commitsSinceTag};
     public static final boolean DIRTY = ${dirty};
 
     private BuildInfo() {}
