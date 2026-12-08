@@ -36,7 +36,8 @@ public final class WatermarkHud extends HudModule {
         return "";
       case FULL:
       default:
-        return String.format(" %s.%s%s", Exeter.BUILD, Exeter.HASH, dirty);
+        String hash = Exeter.AT_TAG ? "" : "." + Exeter.HASH;
+        return String.format(" %s%s%s", Exeter.BUILD, hash, dirty);
     }
   }
 
