@@ -66,7 +66,8 @@ public final class Exeter {
       Logger.getLogger()
           .print(
               String.format(
-                  "%s client directory.", this.directory.mkdir() ? "Created" : "Failed to create"));
+                  "%s client directory.",
+                  this.directory.mkdirs() ? "Created" : "Failed to create"));
     }
     this.eventManager = new BasicEventManager();
     this.configManager = new ConfigManager();

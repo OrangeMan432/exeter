@@ -118,9 +118,11 @@ dependencies {
     // No fabric-api: only loader classes are used, and its mixins lag snapshots.
 
     implementation "com.moandjiezana.toml:toml4j:0.7.2"
+    include "com.moandjiezana.toml:toml4j:0.7.2"
     compileOnly "com.googlecode.json-simple:json-simple:1.1.1"
 
     implementation "meteordevelopment:discord-ipc:1.1"
+    include "meteordevelopment:discord-ipc:1.1"
     implementation "com.google.code.gson:gson:2.11.0"
     // Pinned jar: the SOCKS/HTTP proxy handlers MC omits. Kept in-repo so
     // flaky maven access never blocks the build.
@@ -140,6 +142,12 @@ jar {
                 'MixinConfigs': 'mixins.exeter.json',
                 'TweakOrder': 0,
         )
+    }
+    // Loom's include configuration rejects file dependencies, so the pinned proxy jar is nested by
+    // hand and declared in fabric.mod.json. Without it, using a proxy throws NoClassDefFoundError
+    // outside the dev environment, where Gradle supplies it on the classpath.
+    from('libs/netty-handler-proxy-4.2.15.Final.jar') {
+        into 'META-INF/jars'
     }
 }
 
