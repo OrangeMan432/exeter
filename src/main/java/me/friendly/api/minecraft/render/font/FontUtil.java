@@ -93,13 +93,15 @@ public class FontUtil {
     }
     float scale = (float) fontSize() / (float) AtlasFont.BAKE_HEIGHT;
     int width = 0;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c == '§' && i + 1 < text.length()) {
-        i++;
+    for (int i = 0; i < text.length(); ) {
+      int codepoint = text.codePointAt(i);
+      int chars = Character.charCount(codepoint);
+      if (codepoint == '§' && i + 1 < text.length()) {
+        i += 2;
         continue;
       }
-      width += Math.round(atlas.advance(c) * scale);
+      width += Math.round(atlas.advance(codepoint) * scale);
+      i += chars;
     }
     return width;
   }
@@ -117,11 +119,12 @@ public class FontUtil {
     float dy = 7.0F * (size / 9.0F) - atlas.ascent * scale;
     int cx = Math.round(x);
     int current = color;
-    for (int i = 0; i < text.length(); i++) {
-      char c = text.charAt(i);
-      if (c == '\u00a7' && i + 1 < text.length()) {
+    for (int i = 0; i < text.length(); ) {
+      int codepoint = text.codePointAt(i);
+      int chars = Character.charCount(codepoint);
+      if (codepoint == '\u00a7' && i + 1 < text.length()) {
         char code = Character.toLowerCase(text.charAt(i + 1));
-        i++;
+        i += 2;
         if (code == 'r') {
           current = color;
         } else if (sectionIndex(code) != -1) {
@@ -130,8 +133,10 @@ public class FontUtil {
         }
         continue;
       }
-      AtlasFont.Glyph glyph = atlas.glyph(c);
+      AtlasFont.Glyph glyph = atlas.glyph(codepoint);
       if (glyph == null) {
+        cx += Math.round(atlas.advance(codepoint) * scale);
+        i += chars;
         continue;
       }
       float qx = cx;
@@ -139,7 +144,7 @@ public class FontUtil {
       int h = Math.max(1, Math.round(atlas.cellHeight * scale));
       RenderMethods.guiGraphics.blit(
           GuiPipeline.TEXTURED,
-          atlas.textureId,
+          glyph.textureId,
           Math.round(qx),
           Math.round(y + dy),
           glyph.u,
@@ -148,10 +153,11 @@ public class FontUtil {
           h,
           glyph.width,
           atlas.cellHeight,
-          1024,
-          1024,
+          glyph.textureWidth,
+          glyph.textureHeight,
           current);
       cx += Math.round(glyph.advance * scale);
+      i += chars;
     }
   }
 
