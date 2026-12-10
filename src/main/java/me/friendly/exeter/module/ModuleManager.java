@@ -61,6 +61,7 @@ import me.friendly.exeter.module.impl.toggle.render.FullBright;
 import me.friendly.exeter.module.impl.toggle.render.HoleESP;
 import me.friendly.exeter.module.impl.toggle.render.Nametags;
 import me.friendly.exeter.module.impl.toggle.render.PopChams;
+import me.friendly.exeter.module.impl.toggle.render.TunnelESP;
 import me.friendly.exeter.module.impl.toggle.render.VoidESP;
 import me.friendly.exeter.module.impl.toggle.render.Waypoints;
 import me.friendly.exeter.module.impl.toggle.render.hud.HudRenderer;
@@ -162,6 +163,7 @@ public final class ModuleManager extends ListRegistry<Module> {
     register(new HoleESP());
     register(new Nametags());
     register(new PopChams());
+    register(new TunnelESP());
     register(new VoidESP());
     register(new Waypoints());
 
