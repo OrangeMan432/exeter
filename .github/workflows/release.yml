@@ -17,6 +17,16 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Release tags must point at history that is already in newbase. A tag pushed for a branch
+      # that is still in an open PR would otherwise publish a release for unmerged code.
+      - name: Verify tag is merged into newbase
+        run: |
+          git fetch --no-tags origin newbase
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/newbase; then
+            echo "::error::Tag $GITHUB_REF_NAME points at $GITHUB_SHA, which is not merged into newbase. Merge the PR, then retag the merge commit."
+            exit 1
+          fi
+
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
