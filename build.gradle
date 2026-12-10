@@ -57,6 +57,14 @@ def getBuild(String tag, Integer commitsSinceTag) {
     return "${tag ?: 'unknown'}-mc${project.minecraft_version}${suffix}"
 }
 
+def getShortHash() {
+    return git("rev-parse", "--short=7", "HEAD") ?: getHash().take(7)
+}
+
+def isReleaseBuild() {
+    return project.hasProperty('releaseBuild') && project.property('releaseBuild').toBoolean()
+}
+
 def generatedSourcesDir = file("${buildDir}/generated/sources/me.friendly.exeter")
 
 sourceSets.main {
@@ -137,6 +145,12 @@ processResources {
 }
 
 jar {
+    // Release jars carry just the version; every other build appends the commit hash so two
+    // builds are distinguishable in the mods folder.
+    def jarVersion = getTag() ?: project.modVersion
+    def jarName = "exeter-${jarVersion}-mc${project.minecraft_version}"
+    archiveFileName = isReleaseBuild() ? "${jarName}.jar" : "${jarName}-${getShortHash()}.jar"
+
     manifest {
         attributes(
                 'MixinConfigs': 'mixins.exeter.json',
