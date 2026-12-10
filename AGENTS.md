@@ -29,6 +29,18 @@ the agent writes code. Ask before crossing that boundary.
 - Push a branch and open its PR with `gh pr create` only when asked.
 - Push to `newbase` only when explicitly asked; prefer PRs for merging into it.
 
+## Issues
+
+- When the user mentions a bug, defect, or follow-up that should be fixed later but does not
+  ask you to fix it now, ask whether an issue should be opened before moving on.
+- Only create the issue after the user confirms. If they decline, do not create it.
+- Use `gh issue create` with a concise title and enough context to act on later: what is wrong,
+  expected behavior, reproduction steps or links, and the affected branch, PR, or release.
+- Apply the closest existing label (`bug`, `enhancement`, and so on) and mention related PRs
+  or commits in the body.
+- Example: if the release workflow publishes before the PR is merged and the user says it can
+  be fixed later, ask whether to open an issue so another agent can pick it up.
+
 ## Environment
 
 - Run Gradle with `JAVA_HOME` pointed at Temurin JDK 25, e.g.
