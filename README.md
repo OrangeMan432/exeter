@@ -17,8 +17,8 @@ the same way that 3arthqu4ke's does (and Future's does).
 
 ## Current target
 
-- Minecraft `26.4.1-rc-4`
-- Fabric Loader `0.20.1`, Fabric API `0.169.4+26.4.1`
+- Minecraft `26.4.1`
+- Fabric Loader `0.20.1`, Fabric API `0.169.5+26.4.1`
 - Fabric Loom `1.19.7`
 - JDK 25 (Eclipse Temurin)
 
