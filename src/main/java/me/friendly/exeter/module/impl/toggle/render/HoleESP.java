@@ -377,6 +377,7 @@ public class HoleESP extends ToggleableModule {
       } else {
         style = GizmoStyle.stroke(outlineColor, lineWidth.getValue());
       }
+      Gizmos.cuboid(box, style).setAlwaysOnTop();
     }
   }
 
