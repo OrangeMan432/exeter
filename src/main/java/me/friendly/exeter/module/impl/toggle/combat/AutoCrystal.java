@@ -18,6 +18,7 @@ import me.friendly.exeter.render.EspRenderManager;
 import me.friendly.exeter.render.PlacementRender;
 import me.friendly.exeter.util.ExplosionUtil;
 import me.friendly.exeter.util.PlayerUtil;
+import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gizmos.Gizmos;
@@ -310,7 +311,8 @@ public class AutoCrystal extends ToggleableModule {
       prevTargetKey = null;
       return;
     }
-    String targetKey = target.getName().getString();
+    String targetKey = ChatFormatting.stripFormatting(target.getName().getString());
+    if (targetKey == null) targetKey = target.getName().getString();
     if (!targetKey.equals(lastTargetKey)) {
       lastTargetKey = targetKey;
       noCrystalLogged = false;
