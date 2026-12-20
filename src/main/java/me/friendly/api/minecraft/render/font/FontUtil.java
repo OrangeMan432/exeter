@@ -106,6 +106,11 @@ public class FontUtil {
     return width;
   }
 
+  /** Line step for multi-line text at the active font size. */
+  public static int getLineHeight() {
+    return fontSize() + 1;
+  }
+
   private static int shadowColor(int color) {
     int alpha = color & 0xFF000000;
     int rgb = (color & 0x00FCFCFC) >> 2;
