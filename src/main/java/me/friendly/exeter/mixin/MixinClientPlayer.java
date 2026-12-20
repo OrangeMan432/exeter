@@ -39,10 +39,15 @@ public class MixinClientPlayer {
     Module module = Exeter.getInstance().getModuleManager().getModuleByAlias("sprint");
     if (module instanceof Sprint sprint && sprint.isRunning() && sprint.isOmni()) {
       LocalPlayer player = (LocalPlayer) (Object) this;
-      if (player.input.hasForwardImpulse()
-          || player.input.keyPresses.left()
-          || player.input.keyPresses.right()
-          || player.input.keyPresses.backward()) {
+      boolean moving =
+          player.input.hasForwardImpulse()
+              || player.input.keyPresses.left()
+              || player.input.keyPresses.right()
+              || player.input.keyPresses.backward();
+      boolean clearToSprint =
+          sprint.canSprint(player)
+              && (!player.horizontalCollision || player.minorHorizontalCollision);
+      if (moving && clearToSprint) {
         cir.setReturnValue(false);
       }
     }
