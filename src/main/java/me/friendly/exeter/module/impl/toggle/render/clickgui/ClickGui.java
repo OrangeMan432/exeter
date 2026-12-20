@@ -3,6 +3,7 @@ package me.friendly.exeter.module.impl.toggle.render.clickgui;
 import com.mojang.blaze3d.platform.InputConstants;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import me.friendly.api.interfaces.Toggleable;
 import me.friendly.api.minecraft.render.RenderMethods;
@@ -465,6 +466,10 @@ public final class ClickGui extends Screen {
     return this.panels;
   }
 
+  private static final int DESC_MAX_WIDTH = 360;
+  private static final int TOP_DESC_MAX_WIDTH = 720;
+  private static final int DESC_MIN_WIDTH = 60;
+
   /**
    * Draws a hovered module/setting description, honoring the ClickGUI description mode: a side
    * panel anchored after the given panel, or centered text at the top. Shared with the HUD editor
@@ -485,11 +490,21 @@ public final class ClickGui extends Screen {
       int descX = lastPanel != null ? lastPanel.getX() + lastPanel.getWidth() + gap : 4;
       int descY = lastPanel != null ? lastPanel.getY() : 4;
       int headerW = FontUtil.getStringWidth("Description");
-      int textW = FontUtil.getStringWidth(hoveredDesc);
       int padding = 4;
-      int descW = Math.max(headerW, textW) + padding * 2;
+      int maxTextW =
+          Math.min(DESC_MAX_WIDTH, Math.max(DESC_MIN_WIDTH, screenW - descX - padding * 2 - 4));
+      List<String> lines = wrapText(hoveredDesc, maxTextW);
+      int textW = 0;
+      for (String line : lines) {
+        textW = Math.max(textW, FontUtil.getStringWidth(line));
+      }
+      int descW =
+          Math.min(
+              Math.max(headerW, textW) + padding * 2, Math.max(padding * 2 + 1, screenW - descX));
       int headerH = 18;
-      int descH = headerH - 6 + padding + 8 + padding;
+      int lineHeight = FontUtil.getLineHeight();
+      int textH = (lines.size() - 1) * lineHeight + (lineHeight - 2);
+      int descH = headerH - 6 + padding + textH + padding;
 
       boolean descRolling = guiModule.rollingRainbow.getValue();
       boolean descHorizontal =
@@ -539,12 +554,81 @@ public final class ClickGui extends Screen {
             fadedBorder);
       }
       FontUtil.drawString("Description", descX + 3.0f, descY + 1.5f, -1);
-      FontUtil.drawString(hoveredDesc, descX + padding, descY + headerH - 6 + padding, 0xFFCCCCCC);
+      int textY = descY + headerH - 6 + padding;
+      for (int i = 0; i < lines.size(); i++) {
+        FontUtil.drawString(lines.get(i), descX + padding, textY + i * lineHeight, 0xFFCCCCCC);
+      }
     } else {
-      int textWidth = FontUtil.getStringWidth(hoveredDesc);
-      int centerX = screenW / 2 - textWidth / 2;
-      FontUtil.drawString(hoveredDesc, centerX, 2, 0xFFCCCCCC);
+      int maxTextW = Math.min(TOP_DESC_MAX_WIDTH, Math.max(DESC_MIN_WIDTH, screenW - 16));
+      List<String> lines = wrapText(hoveredDesc, maxTextW);
+      int lineHeight = FontUtil.getLineHeight();
+      for (int i = 0; i < lines.size(); i++) {
+        int textWidth = FontUtil.getStringWidth(lines.get(i));
+        int centerX = screenW / 2 - textWidth / 2;
+        FontUtil.drawString(lines.get(i), centerX, 2 + i * lineHeight, 0xFFCCCCCC);
+      }
     }
+  }
+
+  /** Greedy word wrap at maxWidth pixels; explicit newlines are kept and overlong words broken. */
+  private static List<String> wrapText(String text, int maxWidth) {
+    List<String> lines = new ArrayList<>();
+    int limit = Math.max(1, maxWidth);
+    for (String paragraph : text.split("\n", -1)) {
+      String trimmed = paragraph.trim();
+      if (trimmed.isEmpty()) {
+        lines.add("");
+        continue;
+      }
+      StringBuilder current = new StringBuilder();
+      for (String word : trimmed.split("\\s+")) {
+        String rest = word;
+        while (FontUtil.getStringWidth(rest) > limit) {
+          int fit = longestPrefixFitting(rest, limit);
+          if (fit <= 0) fit = 1;
+          if (current.length() > 0) {
+            lines.add(current.toString());
+            current.setLength(0);
+          }
+          lines.add(rest.substring(0, fit));
+          rest = rest.substring(fit);
+        }
+        if (current.length() == 0) {
+          current.append(rest);
+        } else if (FontUtil.getStringWidth(current + " " + rest) <= limit) {
+          current.append(' ').append(rest);
+        } else {
+          lines.add(current.toString());
+          current.setLength(0);
+          current.append(rest);
+        }
+      }
+      if (current.length() > 0) {
+        lines.add(current.toString());
+      }
+    }
+    if (lines.isEmpty()) {
+      lines.add("");
+    }
+    return lines;
+  }
+
+  private static int longestPrefixFitting(String word, int maxWidth) {
+    int lo = 0;
+    int hi = word.length();
+    while (lo < hi) {
+      int mid = (lo + hi + 1) / 2;
+      if (FontUtil.getStringWidth(word.substring(0, mid)) <= maxWidth) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    // Do not split a section-sign color code from its code character.
+    if (lo > 1 && word.charAt(lo - 1) == '§') {
+      lo--;
+    }
+    return lo;
   }
 
   public String getSearch() {
