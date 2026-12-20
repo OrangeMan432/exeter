@@ -273,29 +273,27 @@ public class AutoTrap extends ToggleableModule {
 
   private void placeCell(BlockPos cell, int blockSlot) {
     int origSlot = minecraft.player.getInventory().getSelectedSlot();
-    boolean needSwitch =
-        autoSwitch.getValue() && blockSlot != minecraft.player.getInventory().getSelectedSlot();
-    if (needSwitch) {
-      PlayerUtil.swapTo(blockSlot);
-      minecraft.player.getInventory().setSelectedSlot(blockSlot);
-    }
-    PlayerUtil.sendSpoofTopUp();
+    boolean needSwitch = autoSwitch.getValue() && blockSlot != origSlot;
     Runnable place =
         () -> {
+          if (needSwitch) {
+            PlayerUtil.swapTo(blockSlot);
+            minecraft.player.getInventory().setSelectedSlot(blockSlot);
+          }
           PlayerUtil.clickPlace(cell);
           if (swingHand.getValue()) PlayerUtil.swingHand();
           if (needSwitch && switchBack.getValue()) PlayerUtil.swapBack();
+          else if (needSwitch) PlayerUtil.clearSwapState();
         };
     if (rotate.getValue()) {
-      PlayerUtil.withRotation(
-          (float) PlayerUtil.getYaw(cell), (float) PlayerUtil.getPitch(cell), place);
+      PlayerUtil.withSpoofedRotation(
+          getLabel(), PlayerUtil.getYaw(cell), PlayerUtil.getPitch(cell), place);
     } else {
       place.run();
     }
     if (autoSwitch.getValue() && switchBack.getValue()) {
       minecraft.player.getInventory().setSelectedSlot(origSlot);
     }
-    PlayerUtil.resyncSlot();
   }
 
   private int findBlockSlot() {

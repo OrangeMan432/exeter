@@ -458,6 +458,19 @@ public class AutoCrystal extends ToggleableModule {
             1.0));
   }
 
+  private void attackCrystal(EndCrystal crystal) {
+    Runnable attack = () -> PlayerUtil.attackEntity(crystal, swingHand.getValue());
+    if (rotate.getValue()) {
+      PlayerUtil.withSpoofedRotation(
+          getLabel(),
+          PlayerUtil.getYaw(crystal.position()),
+          PlayerUtil.getPitch(crystal.position()),
+          attack);
+    } else {
+      attack.run();
+    }
+  }
+
   private void tickBreak(Player target, Vec3 predicted) {
     if (tickCounter - lastBreakTick < breakDelay.getValue()) return;
     if (breakPending()) return;
@@ -481,8 +494,7 @@ public class AutoCrystal extends ToggleableModule {
     }
     if (best == null) return;
     float selfDamage = damageAt(best.position(), minecraft.player);
-    minecraft.gameMode.attack(minecraft.player, best);
-    if (swingHand.getValue()) PlayerUtil.swingHand();
+    attackCrystal(best);
     DebugLogger.get()
         .logFile(
             getLabel(),
@@ -524,8 +536,7 @@ public class AutoCrystal extends ToggleableModule {
       pendingCrystal = null;
       return false;
     }
-    minecraft.gameMode.attack(minecraft.player, crystal);
-    if (swingHand.getValue()) PlayerUtil.swingHand();
+    attackCrystal(crystal);
     DebugLogger.get()
         .logFile(
             getLabel(),
@@ -654,30 +665,30 @@ public class AutoCrystal extends ToggleableModule {
     noWallLogged = false;
 
     int origSlot = minecraft.player.getInventory().getSelectedSlot();
-    boolean needSwitch =
-        autoSwitch.getValue() && crystalSlot != minecraft.player.getInventory().getSelectedSlot();
-    if (needSwitch) {
-      PlayerUtil.swapTo(crystalSlot);
-      minecraft.player.getInventory().setSelectedSlot(crystalSlot);
-    }
+    boolean needSwitch = autoSwitch.getValue() && crystalSlot != origSlot;
     final BlockPos placeAt = bestBase;
-    PlayerUtil.sendSpoofTopUp();
+    // The server-side swap has to happen inside the queued action. Sending it now would switch the
+    // server back before the placement runs, so the crystal would be placed from the old slot.
     Runnable place =
         () -> {
+          if (needSwitch) {
+            PlayerUtil.swapTo(crystalSlot);
+            minecraft.player.getInventory().setSelectedSlot(crystalSlot);
+          }
           PlayerUtil.useItemOn(placeAt, Direction.UP);
           if (swingHand.getValue()) PlayerUtil.swingHand();
           if (needSwitch && switchBack.getValue()) PlayerUtil.swapBack();
+          else if (needSwitch) PlayerUtil.clearSwapState();
         };
     if (rotate.getValue()) {
-      PlayerUtil.withRotation(
-          (float) PlayerUtil.getYaw(placeAt), (float) PlayerUtil.getPitch(placeAt), place);
+      PlayerUtil.withSpoofedRotation(
+          getLabel(), PlayerUtil.getYaw(placeAt), PlayerUtil.getPitch(placeAt), place);
     } else {
       place.run();
     }
     if (autoSwitch.getValue() && switchBack.getValue()) {
       minecraft.player.getInventory().setSelectedSlot(origSlot);
     }
-    PlayerUtil.resyncSlot();
     DebugLogger.get()
         .logFile(
             getLabel(),

@@ -2,9 +2,12 @@ package me.friendly.exeter.mixin;
 
 import me.friendly.exeter.core.Exeter;
 import me.friendly.exeter.events.TravelEvent;
+import me.friendly.exeter.module.impl.toggle.client.Anticheat;
+import me.friendly.exeter.util.PlayerUtil;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -13,10 +16,36 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(value = LivingEntity.class)
 public class MixinLivingEntity {
 
+  @Unique private float exeter$moveFixPrevYaw;
+  @Unique private float exeter$moveFixPrevPitch;
+  @Unique private boolean exeter$moveFixApplied;
+
+  @Inject(method = "travel", at = @At("HEAD"))
+  public void exeter$moveFixHead(Vec3 movementInput, CallbackInfo ci) {
+    LivingEntity self = (LivingEntity) (Object) this;
+    if (self instanceof net.minecraft.client.player.LocalPlayer
+        && Anticheat.isMovementFixEnabled()
+        && PlayerUtil.isSpoofing()) {
+      exeter$moveFixPrevYaw = self.getYRot();
+      exeter$moveFixPrevPitch = self.getXRot();
+      exeter$moveFixApplied = true;
+      self.setYRot(PlayerUtil.getSpoofYaw());
+      self.setXRot(PlayerUtil.getSpoofPitch());
+      Anticheat.logMovementFixApplied(exeter$moveFixPrevYaw, exeter$moveFixPrevPitch);
+    } else {
+      exeter$moveFixApplied = false;
+    }
+  }
+
   @Inject(method = "travel", at = @At("RETURN"))
   public void onTravelReturn(Vec3 movementInput, CallbackInfo ci) {
     LivingEntity self = (LivingEntity) (Object) this;
     if (self instanceof net.minecraft.client.player.LocalPlayer) {
+      if (exeter$moveFixApplied) {
+        self.setYRot(exeter$moveFixPrevYaw);
+        self.setXRot(exeter$moveFixPrevPitch);
+        exeter$moveFixApplied = false;
+      }
       Exeter.getInstance().getEventManager().dispatch(new TravelEvent());
     }
   }

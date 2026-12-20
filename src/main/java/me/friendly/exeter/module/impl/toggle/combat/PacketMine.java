@@ -633,7 +633,7 @@ public final class PacketMine extends ToggleableModule {
       }
     }
     if (breakCrystal.getValue() == BreakCrystal.VANILLA) {
-      minecraft.gameMode.attack(minecraft.player, crystal);
+      PlayerUtil.attackEntity(crystal, false);
     } else {
       minecraft.player.connection.send(
           new ServerboundInteractPacket(

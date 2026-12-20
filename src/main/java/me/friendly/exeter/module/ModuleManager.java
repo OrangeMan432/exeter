@@ -7,6 +7,7 @@ import me.friendly.exeter.config.Config;
 import me.friendly.exeter.config.ExeterConfig;
 import me.friendly.exeter.core.Exeter;
 import me.friendly.exeter.module.impl.active.render.Colors;
+import me.friendly.exeter.module.impl.toggle.client.Anticheat;
 import me.friendly.exeter.module.impl.toggle.client.CustomFont;
 import me.friendly.exeter.module.impl.toggle.client.Debug;
 import me.friendly.exeter.module.impl.toggle.client.DiscordRPC;
@@ -133,6 +134,7 @@ public final class ModuleManager extends ListRegistry<Module> {
     register(new Sprint());
     register(new TargetStrafe());
     register(new AutoWalk());
+    register(new Anticheat());
     register(new TestModule());
     register(new Debug());
     register(new Notifier());

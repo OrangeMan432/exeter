@@ -317,8 +317,7 @@ public class MaceDive extends ToggleableModule {
       cooldownTicks = cooldown.getValue();
       return;
     }
-    minecraft.gameMode.attack(minecraft.player, target);
-    PlayerUtil.swingHand();
+    PlayerUtil.attackEntity(target, true);
     cooldownTicks = cooldown.getValue();
     // Re-arm the elytra at once and climb out: without immediate recovery the diver
     // splats into the ground it just dove at and pops its own totem.
