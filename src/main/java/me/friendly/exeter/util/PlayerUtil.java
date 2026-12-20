@@ -134,6 +134,14 @@ public class PlayerUtil {
     return spoofing;
   }
 
+  public static float getSpoofYaw() {
+    return spoofYaw;
+  }
+
+  public static float getSpoofPitch() {
+    return spoofPitch;
+  }
+
   /** Releases this owner's spoof. Vanilla's next movement packet resyncs the server look. */
   public static void clearSpoofedLook(String owner) {
     if (!spoofing || (spoofOwner != null && !spoofOwner.equals(owner))) return;
