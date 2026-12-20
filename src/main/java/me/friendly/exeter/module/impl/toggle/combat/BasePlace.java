@@ -4,6 +4,7 @@ import java.util.List;
 import me.friendly.api.event.Listener;
 import me.friendly.api.event.Stage;
 import me.friendly.exeter.core.Exeter;
+import me.friendly.exeter.events.PacketEvent;
 import me.friendly.exeter.events.TickEvent;
 import me.friendly.exeter.events.WorldRenderEvent;
 import me.friendly.exeter.logging.DebugLogger;
@@ -165,6 +166,13 @@ public class BasePlace extends ToggleableModule {
           public void call(TickEvent event) {
             if (event.getStage() != Stage.PRE) return;
             onTick();
+          }
+        });
+    this.listeners.add(
+        new Listener<PacketEvent>("baseplace_packet") {
+          @Override
+          public void call(PacketEvent event) {
+            PlayerUtil.spoofMovement(event);
           }
         });
     this.listeners.add(
@@ -512,31 +520,29 @@ public class BasePlace extends ToggleableModule {
         slideTime.getValue());
 
     int origSlot = minecraft.player.getInventory().getSelectedSlot();
-    boolean needSwitch =
-        autoSwitch.getValue() && obsidianSlot != minecraft.player.getInventory().getSelectedSlot();
-    if (needSwitch) {
-      PlayerUtil.swapTo(obsidianSlot);
-      minecraft.player.getInventory().setSelectedSlot(obsidianSlot);
-    }
-    PlayerUtil.sendSpoofTopUp();
+    boolean needSwitch = autoSwitch.getValue() && obsidianSlot != origSlot;
     Runnable action =
         () -> {
+          if (needSwitch) {
+            PlayerUtil.swapTo(obsidianSlot);
+            minecraft.player.getInventory().setSelectedSlot(obsidianSlot);
+          }
           // The cell is usually air, so it has to be placed against a real neighbour face:
           // clicking the empty cell itself places nothing.
           PlayerUtil.clickPlace(base);
           if (swingHand.getValue()) PlayerUtil.swingHand();
           if (needSwitch && switchBack.getValue()) PlayerUtil.swapBack();
+          else if (needSwitch) PlayerUtil.clearSwapState();
         };
     if (rotate.getValue()) {
-      PlayerUtil.withRotation(
-          (float) PlayerUtil.getYaw(base), (float) PlayerUtil.getPitch(base), action);
+      PlayerUtil.withSpoofedRotation(
+          getLabel(), PlayerUtil.getYaw(base), PlayerUtil.getPitch(base), action);
     } else {
       action.run();
     }
     if (autoSwitch.getValue() && switchBack.getValue()) {
       minecraft.player.getInventory().setSelectedSlot(origSlot);
     }
-    PlayerUtil.resyncSlot();
 
     placements++;
     lastPlaceTick = tickCounter;

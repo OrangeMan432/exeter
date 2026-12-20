@@ -181,29 +181,27 @@ public class FireworkAura extends ToggleableModule {
     noSelfDmgLogged = false;
 
     int origSlot = minecraft.player.getInventory().getSelectedSlot();
-    boolean needSwitch =
-        autoSwitch.getValue() && rocketSlot != minecraft.player.getInventory().getSelectedSlot();
-    if (needSwitch) {
-      PlayerUtil.swapTo(rocketSlot);
-      minecraft.player.getInventory().setSelectedSlot(rocketSlot);
-    }
-    PlayerUtil.sendSpoofTopUp();
+    boolean needSwitch = autoSwitch.getValue() && rocketSlot != origSlot;
     Runnable fire =
         () -> {
+          if (needSwitch) {
+            PlayerUtil.swapTo(rocketSlot);
+            minecraft.player.getInventory().setSelectedSlot(rocketSlot);
+          }
           PlayerUtil.useItemOn(ground, Direction.UP);
           if (swingHand.getValue()) PlayerUtil.swingHand();
           if (needSwitch && switchBack.getValue()) PlayerUtil.swapBack();
+          else if (needSwitch) PlayerUtil.clearSwapState();
         };
     if (rotate.getValue()) {
-      PlayerUtil.withRotation(
-          (float) PlayerUtil.getYaw(ground), (float) PlayerUtil.getPitch(ground), fire);
+      PlayerUtil.withSpoofedRotation(
+          getLabel(), PlayerUtil.getYaw(ground), PlayerUtil.getPitch(ground), fire);
     } else {
       fire.run();
     }
     if (autoSwitch.getValue() && switchBack.getValue()) {
       minecraft.player.getInventory().setSelectedSlot(origSlot);
     }
-    PlayerUtil.resyncSlot();
     DebugLogger.get()
         .logFile(
             getLabel(),

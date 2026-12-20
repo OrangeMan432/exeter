@@ -1,5 +1,7 @@
 package me.friendly.exeter.module.impl.toggle.client;
 
+import me.friendly.api.event.Listener;
+import me.friendly.exeter.events.PacketEvent;
 import me.friendly.exeter.logging.DebugLogger;
 import me.friendly.exeter.module.ModuleType;
 import me.friendly.exeter.module.ToggleableModule;
@@ -36,12 +38,20 @@ public final class Anticheat extends ToggleableModule {
     movementFix.setDescription(
         "Adjusts movement while silently rotating so server-side movement matches spoofed"
             + " rotations.");
+    this.listeners.add(
+        new Listener<PacketEvent>("anticheat_packet") {
+          @Override
+          public void call(PacketEvent event) {
+            if (movementFix.getValue()) PlayerUtil.spoofMovement(event);
+          }
+        });
   }
 
   @Override
   protected void onEnable() {
     super.onEnable();
     moveFixLogged = false;
+    PlayerUtil.resetSpoofState();
     DebugLogger.get()
         .log(
             getLabel(),
@@ -53,6 +63,7 @@ public final class Anticheat extends ToggleableModule {
   protected void onDisable() {
     super.onDisable();
     moveFixLogged = false;
+    PlayerUtil.resetSpoofState();
     DebugLogger.get()
         .log(
             getLabel(),

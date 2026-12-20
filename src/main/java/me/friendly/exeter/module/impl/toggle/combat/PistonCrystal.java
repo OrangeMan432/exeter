@@ -535,8 +535,7 @@ public class PistonCrystal extends ToggleableModule {
   }
 
   private void breakCrystal(EndCrystal crystal) {
-    minecraft.gameMode.attack(minecraft.player, crystal);
-    if (swingHand.getValue()) PlayerUtil.swingHand();
+    PlayerUtil.attackEntity(crystal, swingHand.getValue());
     DebugLogger.get()
         .log(getLabel(), DebugLogger.Level.INFO, "broke crystal at " + crystal.blockPosition());
   }

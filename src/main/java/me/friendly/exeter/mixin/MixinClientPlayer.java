@@ -5,6 +5,7 @@ import me.friendly.exeter.core.Exeter;
 import me.friendly.exeter.events.TickEvent;
 import me.friendly.exeter.module.Module;
 import me.friendly.exeter.module.impl.toggle.movement.Sprint;
+import me.friendly.exeter.util.PlayerUtil;
 import net.minecraft.client.player.LocalPlayer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -18,11 +19,19 @@ public class MixinClientPlayer {
   @Inject(method = "tick", at = @At("HEAD"))
   public void onTick(CallbackInfo info) {
     Exeter.getInstance().getEventManager().dispatch(new TickEvent(Stage.PRE));
+    // Interactions must be sent before vanilla's movement packet for this tick. Grim flags
+    // attacks and placements that arrive after a movement packet but before a transaction.
+    PlayerUtil.flushSpoofedActions();
   }
 
   @Inject(method = "tick", at = @At("RETURN"))
   public void onTickReturn(CallbackInfo info) {
     Exeter.getInstance().getEventManager().dispatch(new TickEvent(Stage.POST));
+  }
+
+  @Inject(method = "sendChanges", at = @At("RETURN"))
+  public void onSendChangesReturn(CallbackInfo info) {
+    PlayerUtil.releaseSpoofedActions();
   }
 
   @Inject(method = "shouldStopRunSprinting", at = @At("HEAD"), cancellable = true)

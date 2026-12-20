@@ -10,8 +10,11 @@ import net.minecraft.core.Direction;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -70,6 +73,11 @@ public class PlayerUtil {
     previousSlot = -1;
   }
 
+  /** Drops a pending silent-swap slot without sending another held-item packet. */
+  public static void clearSwapState() {
+    previousSlot = -1;
+  }
+
   /**
    * Forces the server selection to match the client's actual selected slot. Silent swaps move only
    * the server selection, so any unbalanced swap (switch-back off, early return, stale slot) leaves
@@ -119,15 +127,36 @@ public class PlayerUtil {
   private static float spoofYaw;
   private static float spoofPitch;
   private static boolean swapping = false;
+  private static boolean sendingRotation = false;
   private static boolean deliveredThisTick = false;
+  private static boolean rotationSentThisTick = false;
+  private static String queuedOwner = null;
   private static int spoofDebugCount = 0;
   private static long lastSpoofSendMs = 0;
+  private static float lastSentYaw = Float.NaN;
+  private static float lastSentPitch = Float.NaN;
+  private static final java.util.ArrayDeque<SpoofAction> spoofActions =
+      new java.util.ArrayDeque<>();
+
+  private static final class SpoofAction {
+    private final String owner;
+    private final float yaw;
+    private final float pitch;
+    private final Runnable action;
+
+    private SpoofAction(String owner, float yaw, float pitch, Runnable action) {
+      this.owner = owner;
+      this.yaw = yaw;
+      this.pitch = pitch;
+      this.action = action;
+    }
+  }
 
   public static void setSpoofedLook(String owner, float yaw, float pitch) {
     spoofing = true;
     spoofOwner = owner;
-    spoofYaw = yaw;
-    spoofPitch = pitch;
+    spoofYaw = Mth.wrapDegrees(yaw);
+    spoofPitch = clampPitch(pitch);
   }
 
   public static boolean isSpoofing() {
@@ -142,25 +171,99 @@ public class PlayerUtil {
     return spoofPitch;
   }
 
-  /** Releases this owner's spoof. Vanilla's next movement packet resyncs the server look. */
+  /** Releases this owner's spoof and any queued interaction still waiting for a movement packet. */
   public static void clearSpoofedLook(String owner) {
+    spoofActions.removeIf(action -> owner.equals(action.owner));
     if (!spoofing || (spoofOwner != null && !spoofOwner.equals(owner))) return;
     spoofing = false;
     spoofOwner = null;
   }
 
   /**
+   * Queues a silent rotation for one interaction. The spoof is delivered before the interaction at
+   * the start of the next client tick, stays active through client travel and the outgoing movement
+   * packet, then releases after that packet. The camera never moves.
+   */
+  public static void withSpoofedRotation(String owner, double yaw, double pitch, Runnable action) {
+    if (mc.player == null) {
+      action.run();
+      return;
+    }
+    float normalizedYaw = Mth.wrapDegrees((float) yaw);
+    float normalizedPitch = clampPitch((float) pitch);
+    spoofActions.addLast(new SpoofAction(owner, normalizedYaw, normalizedPitch, action));
+    setSpoofedLook(owner, normalizedYaw, normalizedPitch);
+  }
+
+  /**
+   * Runs queued interactions at the start of the client tick, before vanilla sends movement. The
+   * rotation packet therefore arrives before the attack or placement, which is the order Grim
+   * expects for interactions inside a tick. The spoof stays active through travel so movement is
+   * still simulated with the spoofed facing.
+   */
+  public static void flushSpoofedActions() {
+    rotationSentThisTick = false;
+    if (spoofActions.isEmpty()) return;
+    String lastOwner = null;
+    while (!spoofActions.isEmpty()) {
+      SpoofAction action = spoofActions.pollFirst();
+      lastOwner = action.owner;
+      setSpoofedLook(action.owner, action.yaw, action.pitch);
+      sendRotationPacket(action.yaw, action.pitch);
+      withRotation(action.yaw, action.pitch, action.action);
+    }
+    queuedOwner = lastOwner;
+  }
+
+  /** Releases the queued spoof after this tick's movement packet has gone out. */
+  public static void releaseSpoofedActions() {
+    if (queuedOwner != null) clearSpoofedLook(queuedOwner);
+    queuedOwner = null;
+    rotationSentThisTick = false;
+  }
+
+  /** Drops stale spoof state when the Anticheat module toggles or the player disconnects. */
+  public static void resetSpoofState() {
+    spoofing = false;
+    spoofOwner = null;
+    queuedOwner = null;
+    spoofActions.clear();
+    deliveredThisTick = false;
+    rotationSentThisTick = false;
+    lastSentYaw = Float.NaN;
+    lastSentPitch = Float.NaN;
+  }
+
+  private static boolean sameLook(float yaw, float pitch, float otherYaw, float otherPitch) {
+    return Math.abs(Mth.wrapDegrees(yaw - otherYaw)) < 0.01f
+        && Math.abs(pitch - otherPitch) < 0.01f;
+  }
+
+  private static float clampPitch(float pitch) {
+    return Math.max(-90.0f, Math.min(90.0f, pitch));
+  }
+
+  /**
    * PacketEvent handler for outgoing movement. Cancels vanilla's packet and resends it with the
-   * spoofed look, keeping exactly one movement packet on the wire.
+   * spoofed look, keeping exactly one movement packet on the wire. Packets that carried no rotation
+   * stay rotation-free: adding a look to a plain position update makes Grim see a duplicate look
+   * every second when the camera is idle.
    */
   public static void spoofMovement(PacketEvent event) {
     // Inbound reads (either side, e.g. the integrated server reading our packet over loopback)
     // must never be touched: canceling + resending those loops forever and the server would
     // never apply movement.
     if (!event.isSending()) return;
-    if (!spoofing || swapping) return;
+    if (sendingRotation || swapping) return;
     if (event.isCanceled()) return;
     if (!(event.getPacket() instanceof ServerboundMovePlayerPacket move)) return;
+    // Keep the cached server facing honest when the user moves the camera between queued actions.
+    // Otherwise a later action with the old spoof yaw could be suppressed as an exact duplicate.
+    if (!spoofing && move.hasRotation()) {
+      lastSentYaw = Mth.wrapDegrees(move.getYRot(0.0f));
+      lastSentPitch = clampPitch(move.getXRot(0.0f));
+    }
+    if (!spoofing) return;
     if (!move.hasRotation() && !move.hasPosition()) return;
     double x = move.getX(0.0);
     double y = move.getY(0.0);
@@ -188,8 +291,18 @@ public class PlayerUtil {
       event.setCanceled(true);
       return;
     }
+    // A rotation-only packet was already sent before the queued interaction. Do not repeat the
+    // same look in this tick's movement packet: Grim flags duplicate rotation updates.
+    if (rotationSentThisTick && !move.hasPosition()) {
+      event.setCanceled(true);
+      return;
+    }
     Packet<?> replacement;
-    if (move.hasPosition()) {
+    if (rotationSentThisTick || !move.hasRotation()) {
+      replacement =
+          new ServerboundMovePlayerPacket.Pos(
+              x, y, z, move.isOnGround(), move.horizontalCollision());
+    } else if (move.hasPosition()) {
       replacement =
           new ServerboundMovePlayerPacket.PosRot(
               x, y, z, spoofYaw, spoofPitch, move.isOnGround(), move.horizontalCollision());
@@ -206,7 +319,9 @@ public class PlayerUtil {
             .logFile(
                 "Spoof",
                 event.getPacket().getClass().getSimpleName()
-                    + " replaced: look=("
+                    + " -> "
+                    + replacement.getClass().getSimpleName()
+                    + ": look=("
                     + spoofYaw
                     + ","
                     + spoofPitch
@@ -220,7 +335,12 @@ public class PlayerUtil {
         }
         mc.player.connection.send(replacement);
         deliveredThisTick = true;
-        lastSpoofSendMs = System.currentTimeMillis();
+        if (replacement instanceof ServerboundMovePlayerPacket.PosRot
+            || replacement instanceof ServerboundMovePlayerPacket.Rot) {
+          lastSentYaw = spoofYaw;
+          lastSentPitch = spoofPitch;
+          lastSpoofSendMs = System.currentTimeMillis();
+        }
       }
     } finally {
       swapping = false;
@@ -258,13 +378,30 @@ public class PlayerUtil {
 
   /** Rotation-only spoof top-up for ticks where vanilla sent no movement packet. Never kicks. */
   public static void sendSpoofTopUp() {
-    if (!spoofing || mc.player == null || mc.player.connection == null) return;
-    mc.player.connection.send(
-        new ServerboundMovePlayerPacket.Rot(
-            spoofYaw, spoofPitch, mc.player.onGround(), mc.player.horizontalCollision));
+    if (!spoofing) return;
+    sendRotationPacket(spoofYaw, spoofPitch);
+  }
+
+  /** Sends a rotation-only packet unless the server already has this exact facing. */
+  private static void sendRotationPacket(float yaw, float pitch) {
+    if (mc.player == null || mc.player.connection == null) return;
+    float normalizedYaw = Mth.wrapDegrees(yaw);
+    float normalizedPitch = clampPitch(pitch);
+    if (sameLook(normalizedYaw, normalizedPitch, lastSentYaw, lastSentPitch)) return;
+    sendingRotation = true;
+    try {
+      mc.player.connection.send(
+          new ServerboundMovePlayerPacket.Rot(
+              normalizedYaw, normalizedPitch, mc.player.onGround(), mc.player.horizontalCollision));
+    } finally {
+      sendingRotation = false;
+    }
+    lastSentYaw = normalizedYaw;
+    lastSentPitch = normalizedPitch;
     lastSpoofSendMs = System.currentTimeMillis();
+    rotationSentThisTick = true;
     DebugLogger.get()
-        .logFile("Spoof", "top-up Rot sent: look=(" + spoofYaw + "," + spoofPitch + ")");
+        .logFile("Spoof", "Rot sent: look=(" + normalizedYaw + "," + normalizedPitch + ")");
   }
 
   /** Millis timestamp of the last spoofed-look packet sent, for placement freshness gates. */
@@ -297,6 +434,18 @@ public class PlayerUtil {
       return;
     }
     mc.player.swing(InteractionHand.MAIN_HAND, SwingAnimation.DEFAULT, false);
+  }
+
+  /**
+   * Vanilla 26.3+ sends an attack packet and a separate Punch packet. Modules calling {@code
+   * gameMode.attack} directly skip the Punch, and Grim cancels those attacks. Send both in the
+   * vanilla order: attack, visual swing, then punch.
+   */
+  public static void attackEntity(Entity entity, boolean swing) {
+    if (mc.player == null || mc.gameMode == null || entity == null) return;
+    mc.gameMode.attack(mc.player, entity);
+    if (swing) swingHand();
+    mc.player.connection.send(ServerboundPunchPacket.INSTANCE);
   }
 
   /**
@@ -377,16 +526,26 @@ public class PlayerUtil {
 
   public static double getYaw(BlockPos pos) {
     if (mc.player == null) return 0;
-    double dx = pos.getX() + 0.5 - mc.player.getX();
-    double dz = pos.getZ() + 0.5 - mc.player.getZ();
+    return getYaw(new Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
+  }
+
+  public static double getYaw(Vec3 pos) {
+    if (mc.player == null) return 0;
+    double dx = pos.x - mc.player.getX();
+    double dz = pos.z - mc.player.getZ();
     return Math.toDegrees(Math.atan2(dz, dx)) - 90.0;
   }
 
   public static double getPitch(BlockPos pos) {
     if (mc.player == null) return 0;
-    double dx = pos.getX() + 0.5 - mc.player.getX();
-    double dy = pos.getY() + 0.5 - (mc.player.getY() + mc.player.getEyeHeight());
-    double dz = pos.getZ() + 0.5 - mc.player.getZ();
+    return getPitch(new Vec3(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5));
+  }
+
+  public static double getPitch(Vec3 pos) {
+    if (mc.player == null) return 0;
+    double dx = pos.x - mc.player.getX();
+    double dy = pos.y - (mc.player.getY() + mc.player.getEyeHeight());
+    double dz = pos.z - mc.player.getZ();
     double dist = Math.sqrt(dx * dx + dz * dz);
     return -Math.toDegrees(Math.atan2(dy, dist));
   }
