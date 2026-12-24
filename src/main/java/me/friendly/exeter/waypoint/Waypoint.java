@@ -7,6 +7,7 @@ public class Waypoint {
   private final double y;
   private final double z;
   private final String dimension;
+  private String scope;
   private boolean enabled;
   private int color;
 
@@ -16,11 +17,24 @@ public class Waypoint {
 
   public Waypoint(
       String name, double x, double y, double z, String dimension, boolean enabled, int color) {
+    this(name, x, y, z, dimension, "", enabled, color);
+  }
+
+  public Waypoint(
+      String name,
+      double x,
+      double y,
+      double z,
+      String dimension,
+      String scope,
+      boolean enabled,
+      int color) {
     this.name = name;
     this.x = x;
     this.y = y;
     this.z = z;
     this.dimension = dimension;
+    this.scope = scope == null ? "" : scope;
     this.enabled = enabled;
     this.color = color;
   }
@@ -51,6 +65,15 @@ public class Waypoint {
 
   public void setEnabled(boolean enabled) {
     this.enabled = enabled;
+  }
+
+  /** World/server scope this waypoint belongs to; empty for pre-scope (legacy) entries. */
+  public String getScope() {
+    return scope;
+  }
+
+  public void setScope(String scope) {
+    this.scope = scope == null ? "" : scope;
   }
 
   /** Packed 0xRRGGBB waypoint color. */

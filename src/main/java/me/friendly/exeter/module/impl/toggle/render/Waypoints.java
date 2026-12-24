@@ -52,7 +52,7 @@ public class Waypoints extends ToggleableModule {
             getLabel(),
             DebugLogger.Level.INFO,
             "enabled: "
-                + Exeter.getInstance().getWaypointManager().getRegistry().size()
+                + Exeter.getInstance().getWaypointManager().visibleWaypoints().size()
                 + " waypoints");
   }
 
@@ -69,7 +69,7 @@ public class Waypoints extends ToggleableModule {
     int maxY = minecraft.level.getMaxY();
     float textScaleValue = textScale.getValue();
 
-    for (Waypoint waypoint : Exeter.getInstance().getWaypointManager().getRegistry()) {
+    for (Waypoint waypoint : Exeter.getInstance().getWaypointManager().visibleWaypoints()) {
       if (!waypoint.isEnabled()) continue;
       if (!waypoint.getDimension().equals(dimension)) continue;
       // Block core, not pos + 0.5: pinned waypoints store exact player doubles.
