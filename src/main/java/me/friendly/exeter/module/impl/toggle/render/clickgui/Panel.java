@@ -202,8 +202,13 @@ public abstract class Panel implements Labeled {
     if (!this.drag) {
       return;
     }
-    this.x = this.x2 + mouseX;
-    this.y = this.y2 + mouseY;
+    // Keep the header on screen; raw mouse coordinates can run past the edges while dragging,
+    // which would otherwise leave the panel stranded off-screen.
+    var window = Minecraft.getInstance().getWindow();
+    int maxX = Math.max(0, window.getGuiScaledWidth() - this.width);
+    int maxY = Math.max(0, window.getGuiScaledHeight() - this.height);
+    this.x = Math.max(0, Math.min(maxX, this.x2 + mouseX));
+    this.y = Math.max(0, Math.min(maxY, this.y2 + mouseY));
   }
 
   public void mouseClicked(int mouseX, int mouseY, int mouseButton) {
