@@ -84,11 +84,11 @@ public final class Waypoints {
 
     @Override
     public String dispatch() {
-      if (manager().getRegistry().isEmpty()) {
+      if (manager().visibleWaypoints().isEmpty()) {
         return "No waypoints.";
       }
       StringBuilder out = new StringBuilder();
-      for (Waypoint waypoint : manager().getRegistry()) {
+      for (Waypoint waypoint : manager().visibleWaypoints()) {
         if (out.length() > 0) {
           out.append(", ");
         }

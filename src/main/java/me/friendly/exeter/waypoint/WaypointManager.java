@@ -9,9 +9,13 @@ import java.io.FileReader;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import me.friendly.api.registry.ListRegistry;
 import me.friendly.exeter.config.Config;
+import me.friendly.exeter.logging.DebugLogger;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.level.storage.LevelResource;
 
 /** Owns the waypoint list and persists it to waypoints.json. */
 public final class WaypointManager extends ListRegistry<Waypoint> {
@@ -35,7 +39,7 @@ public final class WaypointManager extends ListRegistry<Waypoint> {
   }
 
   public Waypoint getWaypoint(String name) {
-    for (Waypoint waypoint : getRegistry()) {
+    for (Waypoint waypoint : visibleWaypoints()) {
       if (waypoint.getName().equalsIgnoreCase(name)) {
         return waypoint;
       }
@@ -43,9 +47,80 @@ public final class WaypointManager extends ListRegistry<Waypoint> {
     return null;
   }
 
+  /** Identity of the world/server the player is currently in, or empty when in no world. */
+  public String currentScope() {
+    Minecraft mc = Minecraft.getInstance();
+    if (mc == null) return "";
+    var single = mc.getSingleplayerServer();
+    if (single != null) {
+      // The world folder path. The ROOT world path ends in a "." segment (so its file name is "."
+      // for every world), hence normalize before use; the single-player UUID turned out to be
+      // shared across saves, so the folder path is the distinguishing identity.
+      try {
+        var root = single.getWorldPath(LevelResource.ROOT);
+        if (root != null) {
+          return "singleplayer:" + root.toAbsolutePath().normalize();
+        }
+      } catch (RuntimeException ignored) {
+        // Fall through to the UUID and level name below.
+      }
+      var uuid = single.getWorldData().getSinglePlayerUUID();
+      if (uuid != null) {
+        return "singleplayer:" + uuid;
+      }
+      String levelName = single.getWorldData().getLevelName();
+      return "singleplayer:" + (levelName == null || levelName.isEmpty() ? "world" : levelName);
+    }
+    var server = mc.getCurrentServer();
+    if (server != null && server.ip != null && !server.ip.isBlank()) {
+      return (server.isRealm() ? "realm:" : "server:") + server.ip.trim().toLowerCase(Locale.ROOT);
+    }
+    return "";
+  }
+
+  /** Waypoints belonging to the current world/server scope. */
+  public List<Waypoint> visibleWaypoints() {
+    String scope = currentScope();
+    if (!scope.isEmpty()) {
+      adoptLegacyScope(scope);
+    }
+    List<Waypoint> visible = new ArrayList<>();
+    for (Waypoint waypoint : getRegistry()) {
+      if (waypoint.getScope().equals(scope)) {
+        visible.add(waypoint);
+      }
+    }
+    return visible;
+  }
+
+  /**
+   * Moves pre-scope entries into the first scope they are viewed from, preserving the data. The
+   * broken scopes written by earlier scope implementations ("singleplayer:." and the shared
+   * single-player UUID) count as legacy too.
+   */
+  private void adoptLegacyScope(String scope) {
+    boolean adopted = false;
+    for (Waypoint waypoint : getRegistry()) {
+      String existing = waypoint.getScope();
+      if (existing.isEmpty()
+          || existing.equals("singleplayer:.")
+          || existing.matches("singleplayer:[0-9a-f-]{36}")) {
+        waypoint.setScope(scope);
+        adopted = true;
+      }
+    }
+    if (adopted) {
+      saveWaypoints();
+      DebugLogger.get().logFile("Waypoints", "adopted legacy waypoints into scope " + scope);
+    }
+  }
+
   public boolean add(Waypoint waypoint) {
     if (getWaypoint(waypoint.getName()) != null) {
       return false;
+    }
+    if (waypoint.getScope().isEmpty()) {
+      waypoint.setScope(currentScope());
     }
     getRegistry().add(waypoint);
     saveWaypoints();
@@ -83,6 +158,7 @@ public final class WaypointManager extends ListRegistry<Waypoint> {
             mc.player.getZ(),
             mc.level.dimension().identifier().toString(),
             true);
+    waypoint.setScope(currentScope());
     getRegistry().add(waypoint);
     saveWaypoints();
     return waypoint;
@@ -133,6 +209,7 @@ public final class WaypointManager extends ListRegistry<Waypoint> {
       entry.addProperty("y", waypoint.getY());
       entry.addProperty("z", waypoint.getZ());
       entry.addProperty("dimension", waypoint.getDimension());
+      entry.addProperty("scope", waypoint.getScope());
       entry.addProperty("enabled", waypoint.isEnabled());
       entry.addProperty("color", waypoint.getColor());
       array.add(entry);
@@ -173,6 +250,7 @@ public final class WaypointManager extends ListRegistry<Waypoint> {
                       entry.has("dimension")
                           ? entry.get("dimension").getAsString()
                           : "minecraft:overworld",
+                      entry.has("scope") ? entry.get("scope").getAsString() : "",
                       !entry.has("enabled") || entry.get("enabled").getAsBoolean(),
                       entry.has("color") ? entry.get("color").getAsInt() : 0x55FFFF));
         } catch (RuntimeException e) {

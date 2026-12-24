@@ -49,7 +49,7 @@ public class WaypointWindow extends Window {
     int barY = y + height - BOTTOM_BAR_HEIGHT;
     int listH = barY - listY;
 
-    List<Waypoint> waypoints = new ArrayList<>(manager().getRegistry());
+    List<Waypoint> waypoints = new ArrayList<>(manager().visibleWaypoints());
     int maxVisible = Math.max(1, listH / ENTRY_HEIGHT);
     scrollOffset = Math.min(scrollOffset, Math.max(0, waypoints.size() - maxVisible));
 
@@ -148,7 +148,7 @@ public class WaypointWindow extends Window {
           BUTTON_HEIGHT,
           id ->
               (id != 1 && id != 4)
-                  || (selectedIndex >= 0 && selectedIndex < manager().getRegistry().size()));
+                  || (selectedIndex >= 0 && selectedIndex < manager().visibleWaypoints().size()));
 
   private void drawButton(int id, int btnY, int mouseX, int mouseY, String label) {
     buttons.drawButton(id, btnY, mouseX, mouseY, label);
@@ -192,7 +192,7 @@ public class WaypointWindow extends Window {
     int barY = y + height - BOTTOM_BAR_HEIGHT;
     int listH = barY - listY;
 
-    List<Waypoint> waypoints = new ArrayList<>(manager().getRegistry());
+    List<Waypoint> waypoints = new ArrayList<>(manager().visibleWaypoints());
     int maxVisible = Math.max(1, listH / ENTRY_HEIGHT);
     for (int i = scrollOffset; i < Math.min(waypoints.size(), scrollOffset + maxVisible); i++) {
       int rowY = listY + (i - scrollOffset) * ENTRY_HEIGHT;
@@ -244,7 +244,7 @@ public class WaypointWindow extends Window {
 
   @Override
   protected boolean consumeScroll(double mouseX, double mouseY, double scrollDelta) {
-    List<Waypoint> waypoints = manager().getRegistry();
+    List<Waypoint> waypoints = manager().visibleWaypoints();
     int listH = (y + height - BOTTOM_BAR_HEIGHT) - (y + TITLE_HEIGHT + 2);
     int maxVisible = Math.max(1, listH / ENTRY_HEIGHT);
     int maxScroll = Math.max(0, waypoints.size() - maxVisible);
@@ -302,7 +302,7 @@ public class WaypointWindow extends Window {
     String result = manager().addWaypoint(parts);
     if (result == null) {
       inputBuffer.setLength(0);
-      selectedIndex = manager().getRegistry().size() - 1;
+      selectedIndex = manager().visibleWaypoints().size() - 1;
       setStatus("§aAdded waypoint (" + parts[0] + ")", 3000);
     } else {
       setStatus("§c" + result, 3000);
@@ -315,12 +315,12 @@ public class WaypointWindow extends Window {
       setStatus("§cNo position: join a world first", 3000);
       return;
     }
-    selectedIndex = manager().getRegistry().indexOf(pinned);
+    selectedIndex = manager().visibleWaypoints().indexOf(pinned);
     setStatus("§aAdded waypoint (" + pinned.getName() + ")", 3000);
   }
 
   private void openColorPicker() {
-    List<Waypoint> waypoints = manager().getRegistry();
+    List<Waypoint> waypoints = manager().visibleWaypoints();
     if (selectedIndex < 0 || selectedIndex >= waypoints.size()) {
       setStatus("§cSelect a waypoint first", 3000);
       return;
@@ -337,7 +337,7 @@ public class WaypointWindow extends Window {
   }
 
   private void removeSelected() {
-    List<Waypoint> waypoints = manager().getRegistry();
+    List<Waypoint> waypoints = manager().visibleWaypoints();
     if (selectedIndex < 0 || selectedIndex >= waypoints.size()) {
       return;
     }
@@ -348,14 +348,14 @@ public class WaypointWindow extends Window {
   }
 
   private boolean isSelectedEnabled() {
-    List<Waypoint> waypoints = manager().getRegistry();
+    List<Waypoint> waypoints = manager().visibleWaypoints();
     return selectedIndex >= 0
         && selectedIndex < waypoints.size()
         && waypoints.get(selectedIndex).isEnabled();
   }
 
   private void toggleSelected() {
-    List<Waypoint> waypoints = manager().getRegistry();
+    List<Waypoint> waypoints = manager().visibleWaypoints();
     Waypoint current =
         selectedIndex >= 0 && selectedIndex < waypoints.size()
             ? waypoints.get(selectedIndex)

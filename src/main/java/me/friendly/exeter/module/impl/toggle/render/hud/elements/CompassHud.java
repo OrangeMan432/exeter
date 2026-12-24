@@ -83,7 +83,7 @@ public final class CompassHud extends HudModule {
     String dimension = mc.level.dimension().identifier().toString();
     double px = mc.player.getX();
     double pz = mc.player.getZ();
-    for (Waypoint waypoint : Exeter.getInstance().getWaypointManager().getRegistry()) {
+    for (Waypoint waypoint : Exeter.getInstance().getWaypointManager().visibleWaypoints()) {
       if (!waypoint.isEnabled()) continue;
       if (!waypoint.getDimension().equals(dimension)) continue;
       double dx = waypoint.getX() - px;
