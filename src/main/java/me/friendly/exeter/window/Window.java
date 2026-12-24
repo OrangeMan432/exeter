@@ -29,15 +29,19 @@ public abstract class Window {
   public void render(int mouseX, int mouseY, float partialTicks) {
     if (hidden) return;
 
+    int screenHw = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+    int screenHh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
     if (dragging) {
-      x = mouseX - dragOffsetX;
-      y = mouseY - dragOffsetY;
+      // Keep the whole title bar on screen; raw mouse coordinates can run past the edges while
+      // dragging, which would otherwise leave the window stranded off-screen.
+      int maxX = Math.max(0, screenHw - width);
+      int maxY = Math.max(0, screenHh - TITLE_HEIGHT);
+      x = Math.max(0, Math.min(maxX, mouseX - dragOffsetX));
+      y = Math.max(0, Math.min(maxY, mouseY - dragOffsetY));
     }
 
     int headerColor;
     int headerColorEnd;
-    int screenHw = Minecraft.getInstance().getWindow().getGuiScaledWidth();
-    int screenHh = Minecraft.getInstance().getWindow().getGuiScaledHeight();
     boolean horizontalTitle = useRollingRainbow() && rollingHorizontal();
     boolean inverseTitle = useRollingRainbow() && rollingInverse();
     if (horizontalTitle) {
