@@ -608,10 +608,14 @@ public class PlayerUtil {
 
   public static boolean isMoving() {
     if (mc.player == null) return false;
+    // The axes count too: TargetStrafe steers them directly, and Speed/NoAccel should treat that
+    // synthetic input as movement even when no physical key is held.
     return mc.player.input.hasForwardImpulse()
         || mc.player.input.keyPresses.backward()
         || mc.player.input.keyPresses.left()
-        || mc.player.input.keyPresses.right();
+        || mc.player.input.keyPresses.right()
+        || mc.player.zza != 0
+        || mc.player.xxa != 0;
   }
 
   public static boolean isSolid(BlockPos pos) {
