@@ -48,6 +48,7 @@ import me.friendly.exeter.module.impl.toggle.movement.Speed;
 import me.friendly.exeter.module.impl.toggle.movement.Sprint;
 import me.friendly.exeter.module.impl.toggle.movement.Step;
 import me.friendly.exeter.module.impl.toggle.movement.TargetStrafe;
+import me.friendly.exeter.module.impl.toggle.movement.TridentFly;
 import me.friendly.exeter.module.impl.toggle.movement.Velocity;
 import me.friendly.exeter.module.impl.toggle.render.BlockEsp;
 import me.friendly.exeter.module.impl.toggle.render.BlockHighlight;
@@ -128,6 +129,7 @@ public final class ModuleManager extends ListRegistry<Module> {
     register(new Velocity());
     register(new FastFall());
     register(new ElytraFly());
+    register(new TridentFly());
     register(new NoBedStep());
     register(new NoFall());
     register(new Step());
