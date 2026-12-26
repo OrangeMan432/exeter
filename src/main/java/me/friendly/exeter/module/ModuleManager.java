@@ -82,6 +82,7 @@ import me.friendly.exeter.module.impl.toggle.render.hud.elements.TabGui;
 import me.friendly.exeter.module.impl.toggle.render.hud.elements.TextRadarHud;
 import me.friendly.exeter.module.impl.toggle.render.hud.elements.TimeHud;
 import me.friendly.exeter.module.impl.toggle.render.hud.elements.WatermarkHud;
+import me.friendly.exeter.module.impl.toggle.world.AirPlace;
 import me.friendly.exeter.module.impl.toggle.world.AutoShulker;
 import me.friendly.exeter.module.impl.toggle.world.fakeplayer.FakePlayerModule;
 
@@ -124,6 +125,7 @@ public final class ModuleManager extends ListRegistry<Module> {
     register(new AutoHoleMine());
     register(new AutoCart());
     register(new AutoPot());
+    register(new AirPlace());
     register(new AutoShulker());
     register(new FakePlayerModule());
     register(new Velocity());

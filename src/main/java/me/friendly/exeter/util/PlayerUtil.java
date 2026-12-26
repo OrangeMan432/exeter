@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.function.Predicate;
 import me.friendly.exeter.events.PacketEvent;
 import me.friendly.exeter.logging.DebugLogger;
+import me.friendly.exeter.module.impl.toggle.client.Anticheat;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.MultiPlayerGameMode;
 import net.minecraft.core.BlockPos;
@@ -14,6 +15,7 @@ import net.minecraft.network.protocol.game.ServerboundMovePlayerPacket;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.network.protocol.game.ServerboundPunchPacket;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -518,6 +520,175 @@ public class PlayerUtil {
       return;
     }
     useItemOn(cell, Direction.UP);
+  }
+
+  /**
+   * True when the block at the cell breaks instantly with the held item (hardness 0, or enough
+   * destroy speed), mirroring Grim's instant-break damage rule. Such a cell can be dig-replaced: a
+   * START_DESTROY_BLOCK plus a same-tick placement is the legit break-then-place flow Grim
+   * explicitly allows (see its AirLiquidPlace history notes), and the server breaks hardness-0
+   * blocks on the dig packet alone.
+   */
+  public static boolean isInstaBreakable(BlockPos pos) {
+    if (mc.player == null || mc.level == null) return false;
+    var state = mc.level.getBlockState(pos);
+    if (state.isAir()) return false;
+    float hardness = state.getDestroySpeed(mc.level, pos);
+    if (hardness < 0.0f) return false;
+    if (hardness == 0.0f) return true;
+    float speed = mc.player.getDestroySpeed(state);
+    if (speed <= 0.0f) return false;
+    // Grim divides by 30 for the correct tool and 100 otherwise; stay conservative.
+    float divisor = state.requiresCorrectToolForDrops() ? 100.0f : 30.0f;
+    return speed / hardness / divisor >= 1.0f;
+  }
+
+  /** Last client prediction sequence used, read from the level's prediction handler, or -1. */
+  public static int currentSequenceId() {
+    if (mc.level == null) return -1;
+    try {
+      Field handlerField = mc.level.getClass().getDeclaredField("blockStatePredictionHandler");
+      handlerField.setAccessible(true);
+      Object handler = handlerField.get(mc.level);
+      return (Integer) handler.getClass().getMethod("currentSequence").invoke(handler);
+    } catch (Exception e) {
+      DebugLogger.get().logFile("PlayerUtil", "sequence read failed: " + e);
+      return -1;
+    }
+  }
+
+  /** Next unused client prediction sequence, or -1 when the counter is unreadable. */
+  public static int nextSequenceId() {
+    int current = currentSequenceId();
+    return current < 0 ? -1 : current + 1;
+  }
+
+  /** Bumps the client prediction counter to a crafted sequence so later actions stay monotonic. */
+  public static void syncSequenceId(int sequence) {
+    if (mc.level == null || sequence < 0) return;
+    try {
+      Field handlerField = mc.level.getClass().getDeclaredField("blockStatePredictionHandler");
+      handlerField.setAccessible(true);
+      Object handler = handlerField.get(mc.level);
+      Field sequenceField = handler.getClass().getDeclaredField("currentSequenceNr");
+      sequenceField.setAccessible(true);
+      sequenceField.setInt(handler, sequence);
+    } catch (Exception e) {
+      DebugLogger.get().logFile("PlayerUtil", "sequence sync failed: " + e);
+    }
+  }
+
+  /** True when the player eye can reach the center of the given cell within interact range. */
+  public static boolean canReachCell(BlockPos cell) {
+    if (mc.player == null) return false;
+    Vec3 center = Vec3.atCenterOf(cell);
+    return mc.player.getEyePosition().distanceToSqr(center) <= INTERACT_RANGE * INTERACT_RANGE;
+  }
+
+  /**
+   * The shared midair placement used by AirPlace and TridentFly: places the main-hand {@code
+   * BlockItem} into the given cell by spoofing a hit on the cell itself. Vanilla/NCP go through
+   * {@code gameMode.useItemOn} so client prediction and the server ack stay in sync. Grim cancels
+   * placements clicked on air, so on Grim a non-replaceable insta-breakable cover block in the cell
+   * is first dig-replaced (same-tick START_DESTROY_BLOCK, the legit break-then-place flow) and the
+   * placement rides that window; a replaceable cover (plant, snow) needs no dig. The caller must
+   * already be aiming at the cell: Grim raycasts queued placements against the current and last
+   * flying rotations. Returns true when a placement was sent.
+   */
+  public static boolean airPlaceBlock(BlockPos target, Direction face, String owner) {
+    if (mc.player == null || mc.gameMode == null || mc.level == null || target == null) {
+      return false;
+    }
+    ItemStack held = mc.player.getMainHandItem();
+    if (!(held.getItem() instanceof BlockItem blockItem)) {
+      DebugLogger.get()
+          .logFile(owner, "air-place refused, main hand is not a block: " + held.getItem());
+      return false;
+    }
+    Block block = blockItem.getBlock();
+    var targetState = mc.level.getBlockState(target);
+    boolean replaceable = targetState.isAir() || targetState.canBeReplaced();
+    // Dig-replace cover: a non-replaceable insta-breakable block (torch, plant) sitting in the
+    // cell. Grim records the instant break and lets a same-tick placement into the freed cell
+    // pass its air-place gate; the server breaks hardness-0 covers on the dig packet alone.
+    boolean digReplace = !replaceable && isInstaBreakable(target);
+    if ((!replaceable && !digReplace) || !block.defaultBlockState().canSurvive(mc.level, target)) {
+      DebugLogger.get()
+          .logFile(
+              owner,
+              "air-place refused at "
+                  + target.toShortString()
+                  + ", cell="
+                  + targetState
+                  + ", block="
+                  + block);
+      return false;
+    }
+    if (!canReachCell(target)) {
+      DebugLogger.get()
+          .logFile(owner, "air-place refused, out of reach: " + target.toShortString());
+      return false;
+    }
+    if (digReplace) {
+      int digSequence = nextSequenceId();
+      mc.player.connection.send(
+          new ServerboundPlayerActionPacket(
+              ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+              target,
+              face,
+              Math.max(0, digSequence)));
+      mc.level.setBlock(
+          target, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+      if (digSequence >= 0) syncSequenceId(digSequence);
+      DebugLogger.get()
+          .logFile(
+              owner,
+              "air-place dig-replace cover at "
+                  + target.toShortString()
+                  + " cover="
+                  + targetState
+                  + " digSequence="
+                  + digSequence);
+    }
+    BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(target), face, target, false);
+    Anticheat.Mode mode = Anticheat.getMode();
+    if (mode != Anticheat.Mode.GRIM) {
+      var result = mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, hit);
+      DebugLogger.get()
+          .logFile(
+              owner,
+              "air-place ("
+                  + mode
+                  + ", gameMode) at "
+                  + target.toShortString()
+                  + " block="
+                  + block
+                  + " result="
+                  + result
+                  + " cell="
+                  + mc.level.getBlockState(target));
+      return result != null && result.consumesAction();
+    }
+    // Grim: raw placement packet with a real sequence plus a manual local prediction. This
+    // tested clean (zero alerts) where the gameMode path drew AirLiquidPlace flags, because
+    // the dig packet above already entered the break-then-place window in packet order.
+    int sequence = nextSequenceId();
+    if (sequence < 0) return false;
+    mc.player.connection.send(
+        new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, hit, sequence));
+    mc.level.setBlock(target, block.defaultBlockState(), Block.UPDATE_ALL);
+    syncSequenceId(sequence);
+    swingHand();
+    DebugLogger.get()
+        .logFile(
+            owner,
+            "air-place (GRIM, main packet) at "
+                + target.toShortString()
+                + " block="
+                + block
+                + " sequence="
+                + sequence);
+    return true;
   }
 
   /** Hotbar slot holding the given block, or -1. */

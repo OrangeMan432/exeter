@@ -23,6 +23,7 @@ public final class SmokeTest {
   private SmokeTest() {}
 
   public static void maybeStart() {
+    AirPlaceSmokeTest.maybeStart();
     TridentFlySmokeTest.maybeStart();
     if (!Boolean.getBoolean("exeter.smokeTest")) return;
     Thread thread = new Thread(SmokeTest::run, "Exeter-SmokeTest");

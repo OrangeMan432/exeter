@@ -1,6 +1,5 @@
 package me.friendly.exeter.module.impl.toggle.movement;
 
-import java.lang.reflect.Field;
 import me.friendly.api.event.Listener;
 import me.friendly.api.event.Stage;
 import me.friendly.exeter.events.PacketEvent;
@@ -365,33 +364,18 @@ public class TridentFly extends ToggleableModule {
     Vec3 aimPoint = new Vec3(below.getX() + 0.5, below.getY() + 0.5, below.getZ() + 0.5);
     PlayerUtil.setRotation(PlayerUtil.getYaw(aimPoint), PlayerUtil.getPitch(aimPoint));
     if (airplace) {
-      int airSequence = nextSequence();
-      if (airSequence < 0) {
+      swapTo(orphanSlot);
+      boolean placed = PlayerUtil.airPlaceBlock(below, Direction.UP, getLabel());
+      if (!placed) {
         DebugLogger.get()
-            .log(getLabel(), DebugLogger.Level.WARN, "cannot read sequence for airplace");
+            .log(
+                getLabel(),
+                DebugLogger.Level.WARN,
+                "air-place below feet failed at " + below.toShortString());
         setRunning(false);
         return;
       }
-      swapTo(orphanSlot);
-      BlockHitResult airHit =
-          new BlockHitResult(
-              new Vec3(
-                  below.below().getX() + 0.5,
-                  below.below().getY() + 0.5,
-                  below.below().getZ() + 0.5),
-              Direction.UP,
-              below.below(),
-              false);
-      sendUseItemOn(airHit, airSequence);
-      PlayerUtil.swingHand();
-      Block airBlock =
-          ((BlockItem) minecraft.player.getInventory().getItem(orphanSlot).getItem()).getBlock();
-      minecraft.level.setBlock(below, airBlock.defaultBlockState(), Block.UPDATE_ALL);
-      syncSequence(airSequence);
-      DebugLogger.get()
-          .logFile(
-              getLabel(),
-              "airplaced block at " + below.toShortString() + " sequence=" + airSequence);
+      DebugLogger.get().logFile(getLabel(), "airplaced block at " + below.toShortString());
     }
     swapTo(waterSlot);
     // Manual-style sequence: a real crosshair useItemOn first (PASS for buckets, but it puts the
@@ -855,39 +839,19 @@ public class TridentFly extends ToggleableModule {
         -Math.sin(yawRad) * horizontal, -Math.sin(pitchRad), Math.cos(yawRad) * horizontal);
   }
 
-  /** Next unused client prediction sequence. */
+  /** Next unused client prediction sequence (shared with PlayerUtil). */
   private int nextSequence() {
-    int current = currentSequence();
-    return current < 0 ? -1 : current + 1;
+    return PlayerUtil.nextSequenceId();
   }
 
   /** Bumps the client prediction counter to a crafted sequence so later actions stay monotonic. */
   private void syncSequence(int sequence) {
-    try {
-      Field handlerField =
-          minecraft.level.getClass().getDeclaredField("blockStatePredictionHandler");
-      handlerField.setAccessible(true);
-      Object handler = handlerField.get(minecraft.level);
-      Field sequenceField = handler.getClass().getDeclaredField("currentSequenceNr");
-      sequenceField.setAccessible(true);
-      sequenceField.setInt(handler, sequence);
-    } catch (Exception e) {
-      DebugLogger.get().logFile(getLabel(), "sequence sync failed: " + e);
-    }
+    PlayerUtil.syncSequenceId(sequence);
   }
 
   /** Last client prediction sequence used, read from the level's prediction handler. */
   private int currentSequence() {
-    try {
-      Field handlerField =
-          minecraft.level.getClass().getDeclaredField("blockStatePredictionHandler");
-      handlerField.setAccessible(true);
-      Object handler = handlerField.get(minecraft.level);
-      return (Integer) handler.getClass().getMethod("currentSequence").invoke(handler);
-    } catch (Exception e) {
-      DebugLogger.get().logFile(getLabel(), "sequence read failed: " + e);
-      return -1;
-    }
+    return PlayerUtil.currentSequenceId();
   }
 
   private static String round(Vec3 v) {
