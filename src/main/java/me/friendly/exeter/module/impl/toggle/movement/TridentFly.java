@@ -70,7 +70,7 @@ public class TridentFly extends ToggleableModule {
       new NumberProperty<Integer>(10, 1, 40, "Charge Ticks", "charge");
   private final NumberProperty<Integer> throwDelay =
       new NumberProperty<Integer>(8, 0, 40, "Throw Delay", "delay");
-  private final Property<Boolean> scoopWater = new Property<Boolean>(false, "Scoop Water", "scoop");
+  private final Property<Boolean> scoopWater = new Property<Boolean>(true, "Scoop Water", "scoop");
   private final Property<Boolean> manualVelocity =
       new Property<Boolean>(true, "Manual Velocity", "manualvel");
   private final Property<Boolean> repeat = new Property<Boolean>(true, "Repeat", "repeat");
@@ -83,6 +83,8 @@ public class TridentFly extends ToggleableModule {
   private int chargeAge;
   private boolean manualPushAllowed;
   private boolean ghostReady;
+  private boolean chargedInRealWater;
+  private boolean scoopedMidCharge;
   private Phase scoopNext = Phase.CHARGE;
   private float lockedYaw;
   private boolean yawCaptured;
@@ -107,7 +109,9 @@ public class TridentFly extends ToggleableModule {
     power.setDescription("Velocity applied on release when vanilla did not launch you.");
     chargeTicks.setDescription("Ticks to hold the trident charge before releasing.");
     throwDelay.setDescription("Ticks between riptide throws while airborne.");
-    scoopWater.setDescription("Scoop the placed water back up after landing to refill the bucket.");
+    scoopWater.setDescription(
+        "On Grim, scoop the placed water mid-charge (after the server registered the charge)"
+            + " to refill the bucket and release from ghost water.");
     manualVelocity.setDescription("Apply riptide velocity manually if the client did not.");
     repeat.setDescription("Rebuild the ghost water after landing and keep cycling.");
     this.listeners.add(
@@ -526,6 +530,22 @@ public class TridentFly extends ToggleableModule {
       return;
     }
     if (!chargeStarted) {
+      // The whole Grim ghost sequence depends on the charge starting in real water: only then
+      // does the server register the use (metadata slowed state) that lets Grim add its
+      // Trident velocity candidate at release after we scoop.
+      chargedInRealWater = minecraft.player.isInWaterOrRain();
+      scoopedMidCharge = false;
+      if (chargedInRealWater) {
+        // Landing in leftover placed water: retarget the scoop to the fluid cell actually
+        // under the player instead of the stale setup cell.
+        BlockPos feetNow = minecraft.player.blockPosition();
+        for (BlockPos cell : new BlockPos[] {feetNow, feetNow.below()}) {
+          if (!minecraft.level.getFluidState(cell).isEmpty()) {
+            waterPos = cell.immutable();
+            break;
+          }
+        }
+      }
       swapTo(tridentSlot);
       PlayerUtil.setRotation(resolveYaw(), pitch.getValue().floatValue());
       // Hold the use key for the whole charge: vanilla auto-releases item use on the next tick
@@ -548,7 +568,11 @@ public class TridentFly extends ToggleableModule {
                   + ", pitch="
                   + pitch.getValue()
                   + ", yaw="
-                  + minecraft.player.getYRot());
+                  + minecraft.player.getYRot()
+                  + ", inRealWater="
+                  + chargedInRealWater
+                  + ", mode="
+                  + Anticheat.getMode());
       return;
     }
     // Keep the locked yaw/pitch for the whole charge so the launch direction cannot drift.
@@ -559,9 +583,66 @@ public class TridentFly extends ToggleableModule {
     // the client's remaining-ticks counter gets zeroed when a server metadata update cancels our
     // forced using state, so it cannot be trusted for timing.
     chargeAge++;
-    if (chargeAge < Math.max(16, chargeTicks.getValue())) return;
+    int releaseAge = Math.max(16, chargeTicks.getValue());
+    // Grim ghost burst: a few ticks before release, scoop the real water with the empty bucket
+    // and swap straight back to the trident, all between two flying packets. The server already
+    // registered the charge (metadata slowed state Grim applies at transaction time), so the
+    // release still earns Grim's Trident velocity candidate even though the water is gone
+    // server-side by then. Slot-change clearing of that state only runs on flying packets,
+    // which this same-tick burst never crosses.
+    if (!scoopedMidCharge
+        && Anticheat.isGrim()
+        && scoopWater.getValue()
+        && chargedInRealWater
+        && chargeAge >= Math.max(11, releaseAge - 4)) {
+      scoopMidCharge(tridentSlot);
+    }
+    if (chargeAge < releaseAge) return;
     releaseThrow();
     setPhase(Phase.COOLDOWN);
+  }
+
+  /** Scoops the placed water mid-charge in one packet burst, then swaps back to the trident. */
+  private void scoopMidCharge(int tridentSlot) {
+    scoopedMidCharge = true;
+    if (waterPos == null || minecraft.level.getFluidState(waterPos).isEmpty()) return;
+    int bucketSlot = PlayerUtil.findInHotbar(stack -> stack.is(Items.BUCKET));
+    if (bucketSlot == -1) {
+      DebugLogger.get()
+          .log(
+              getLabel(),
+              DebugLogger.Level.WARN,
+              "mid-charge scoop skipped, no empty bucket at water "
+                  + waterPos.toShortString()
+                  + " chargeAge="
+                  + chargeAge);
+      return;
+    }
+    Vec3 scoopAim = new Vec3(waterPos.getX() + 0.5, waterPos.getY() + 0.5, waterPos.getZ() + 0.5);
+    PlayerUtil.setRotation(PlayerUtil.getYaw(scoopAim), PlayerUtil.getPitch(scoopAim));
+    swapTo(bucketSlot);
+    BlockHitResult clipHit = crosshairHit(net.minecraft.world.level.ClipContext.Fluid.ANY);
+    if (clipHit != null) {
+      minecraft.gameMode.useItemOn(minecraft.player, InteractionHand.MAIN_HAND, clipHit);
+    }
+    var scoopResult = minecraft.gameMode.useItem(minecraft.player, InteractionHand.MAIN_HAND);
+    minecraft.level.setBlock(waterPos, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+    PlayerUtil.swingHand();
+    swapTo(tridentSlot);
+    PlayerUtil.setRotation(resolveYaw(), pitch.getValue().floatValue());
+    manualPushAllowed = true;
+    DebugLogger.get()
+        .log(
+            getLabel(),
+            DebugLogger.Level.INFO,
+            "mid-charge scoop at "
+                + waterPos.toShortString()
+                + " bucketSlot="
+                + bucketSlot
+                + " result="
+                + scoopResult
+                + " chargeAge="
+                + chargeAge);
   }
 
   private void releaseThrow() {
@@ -597,23 +678,45 @@ public class TridentFly extends ToggleableModule {
               getLabel(), "skipping manual push (natural water cycle, awaiting server velocity)");
     }
     if (manualVelocity.getValue() && !launched && manualPushAllowed) {
-      // Replicate vanilla TridentItem.releaseUsing: push along the look direction, then an
-      // immediate self-move scaled by 1.2 while on the ground.
-      Vec3 push = lookVector().scale(wanted);
-      minecraft.player.push(push.x, push.y, push.z);
-      minecraft.player.startAutoSpinAttack(20, 8.0f, minecraft.player.getMainHandItem());
-      if (minecraft.player.onGround()) {
-        minecraft.player.move(MoverType.SELF, minecraft.player.getDeltaMovement().scale(1.2));
+      if (scoopedMidCharge) {
+        // Ghost release: Grim's prediction candidate is client velocity plus its own riptide
+        // formula (look normalized, scaled by (3 + level) / 4). Match it exactly, with no
+        // extra ground move, or the offset exceeds Grim's trident uncertainty threshold.
+        int level = riptideLevel(minecraft.player.getMainHandItem());
+        double grimStrength = (3.0 + level) / 4.0;
+        Vec3 push = lookVector().scale(grimStrength);
+        minecraft.player.push(push.x, push.y, push.z);
+        minecraft.player.startAutoSpinAttack(20, 8.0f, minecraft.player.getMainHandItem());
+        DebugLogger.get()
+            .logFile(
+                getLabel(),
+                "ghost riptide push applied: look="
+                    + round(lookVector())
+                    + " grimStrength="
+                    + grimStrength
+                    + " level="
+                    + level
+                    + " velocityAfter="
+                    + round(minecraft.player.getDeltaMovement()));
+      } else {
+        // Replicate vanilla TridentItem.releaseUsing: push along the look direction, then an
+        // immediate self-move scaled by 1.2 while on the ground.
+        Vec3 push = lookVector().scale(wanted);
+        minecraft.player.push(push.x, push.y, push.z);
+        minecraft.player.startAutoSpinAttack(20, 8.0f, minecraft.player.getMainHandItem());
+        if (minecraft.player.onGround()) {
+          minecraft.player.move(MoverType.SELF, minecraft.player.getDeltaMovement().scale(1.2));
+        }
+        DebugLogger.get()
+            .logFile(
+                getLabel(),
+                "manual riptide push applied: look="
+                    + round(lookVector())
+                    + " strength="
+                    + wanted
+                    + " beforeSpeedSq="
+                    + round(speedSquared));
       }
-      DebugLogger.get()
-          .logFile(
-              getLabel(),
-              "manual riptide push applied: look="
-                  + round(lookVector())
-                  + " strength="
-                  + wanted
-                  + " beforeSpeedSq="
-                  + round(speedSquared));
     }
     DebugLogger.get()
         .log(
@@ -710,6 +813,17 @@ public class TridentFly extends ToggleableModule {
 
   private int findRiptideTrident() {
     return PlayerUtil.findInHotbar(stack -> stack.is(Items.TRIDENT) && hasRiptide(stack));
+  }
+
+  private int riptideLevel(ItemStack stack) {
+    if (minecraft.level == null) return 0;
+    var riptide =
+        minecraft
+            .level
+            .registryAccess()
+            .lookupOrThrow(Registries.ENCHANTMENT)
+            .getOrThrow(Enchantments.RIPTIDE);
+    return EnchantmentHelper.getItemEnchantmentLevel(riptide, stack);
   }
 
   private boolean hasRiptide(ItemStack stack) {

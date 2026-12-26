@@ -68,6 +68,8 @@ public final class TridentFlySmokeTest {
           onMain(
               mc,
               () -> {
+                setAnticheatMode("GRIM");
+                enableModule("anticheat");
                 disableModule("sprint");
                 disableModule("speed");
                 enableModule("tridentfly");
@@ -139,6 +141,16 @@ public final class TridentFlySmokeTest {
     } catch (Exception e) {
       mark("failed: " + e);
     }
+  }
+
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  private static void setAnticheatMode(String mode) {
+    Module module = Exeter.getInstance().getModuleManager().getModuleByAlias("anticheat");
+    if (module == null) return;
+    me.friendly.exeter.properties.Property<?> prop = module.getPropertyByAlias("m");
+    if (prop == null) return;
+    ((me.friendly.exeter.properties.Property) prop)
+        .setValue(Enum.valueOf((Class<Enum>) prop.getValue().getClass(), mode));
   }
 
   private static void disableModule(String alias) {
